@@ -1,0 +1,148 @@
+modules:
+  jira:issuePanel:
+    - key: tripwire-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Tripwire
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  trigger:
+    - key: issue-changed
+      function: on-change
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+  scheduledTrigger:
+    - key: hourly-check
+      function: hourly
+      interval: hour
+  consumer:
+    - key: eval-consumer
+      queue: tripwire-eval
+      function: eval-worker
+  rovo:agent:
+    - key: tripwire-agent
+      name: Tripwire
+      description: Tells you which decisions are no longer safe.
+      prompt: >
+        You help teams find decisions whose conditions have broken.
+        Always call the list-broken-decisions action before answering.
+        For each decision give its key, title and what changed, then suggest
+        that the owner either keeps or revisits it. Never invent decisions.
+        When truncated is true, explain that the results are partial.
+      conversationStarters:
+        - Which of our decisions are no longer safe?
+      actions:
+        - list-broken-decisions
+  action:
+    - key: list-broken-decisions
+      name: List broken decisions
+      function: list-broken
+      actionVerb: GET
+      description: Lists Jira decisions whose tripwire conditions have broken.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Optional Jira project key to limit the search.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-change
+      handler: index.onIssueChange
+    - key: hourly
+      handler: index.hourly
+      timeoutSeconds: 60
+    - key: eval-worker
+      handler: index.evalWorker
+      timeoutSeconds: 120
+    - key: list-broken
+      handler: index.listBroken
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+app:
+  runtime:
+    name: nodejs26.x
+  id: ari:cloud:ecosystem::app/5a9e6af5-00dc-4eaa-9749-9fd8c03cee1a
+  storage:
+    entities:
+      - name: decision
+        attributes:
+          decisionKey:
+            type: string
+          schemaVersion:
+            type: integer
+          version:
+            type: integer
+          conditions:
+            type: any
+          pendingNotifications:
+            type: any
+          nextDeliveryAt:
+            type: string
+          observations:
+            type: any
+          labelsSynced:
+            type: any
+          updatedAt:
+            type: string
+        indexes:
+          - decisionKey
+          - name: by-schema
+            partition:
+              - schemaVersion
+            range:
+              - decisionKey
+      - name: watchlink
+        attributes:
+          linkedKey:
+            type: string
+          decisionKey:
+            type: string
+          updatedAt:
+            type: string
+        indexes:
+          - name: by-linked
+            partition:
+              - linkedKey
+            range:
+              - decisionKey
+      - name: reconcile-lease
+        attributes:
+          ownerId:
+            type: string
+          expiresAt:
+            type: string
+          version:
+            type: integer
+          checkpoint:
+            type: string
+      - name: reconcile-failure
+        attributes:
+          decisionKey:
+            type: string
+          status:
+            type: string
+          attempts:
+            type: integer
+          nextRetryAt:
+            type: string
+          errorCode:
+            type: string
+        indexes:
+          - name: by-status
+            partition:
+              - status
+            range:
+              - decisionKey
+
